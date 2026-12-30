@@ -206,7 +206,6 @@
   body:not(.post) #slogan{ display:none; }
   /* 字体/颜色切换条 */
   #styleBar{ display:flex; align-items:center; gap:8px; padding:6px 10px; max-width:96%; flex-wrap:wrap; justify-content:center; }
-  .fontBtn{ background:rgba(255,255,255,.1); color:var(--text); border:1px solid rgba(255,255,255,.35);
     border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; letter-spacing:.1em; }
   .fontBtn[data-font="round"]{ font-family:"Yuanti SC","PingFang SC",sans-serif; }
   .fontBtn[data-font="kai"]{ font-family:"Kaiti SC","STKaiti","KaiTi",serif; }
@@ -430,14 +429,11 @@
     padding:5px 9px; font-size:10px; letter-spacing:.12em; text-decoration:none; opacity:.45; }
   @keyframes makeOwnIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:.45; transform:none; } }
   body.view-mode #bottom, body.view-mode #simulateBtn{ display:none !important; }
-  /* 音效分档：基础版无声，音效版才有声音 */
-  .tierBtn{ background:rgba(255,255,255,.1); color:var(--text); border:1px solid rgba(255,255,255,.35);
+  /* 音效默认开启，观赏态保留静音开关 */
     border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; letter-spacing:.08em; font-family:inherit; }
-  .tierBtn.active{ background:var(--accent); color:#3a2400; font-weight:900; border-color:#fff; }
-  .tierBtn:active{ transform:scale(.92); }
   #soundBtn{ display:none; width:38px; height:38px; padding:0; font-size:17px; line-height:1;
     align-items:center; justify-content:center; cursor:pointer; font-family:inherit; }
-  body.view-mode.tier-pro #soundBtn{ display:inline-flex; }
+  body.view-mode #soundBtn{ display:inline-flex; }
   body.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
   body.edit-mode #makeOwnBtn{ display:none !important; }
   #shareToast{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
@@ -623,8 +619,6 @@
       <button class="colorDot" data-color="pink" title="粉色" style="background:linear-gradient(135deg,#ffc2da,#c2437c)"></button>
       <button class="colorDot" data-color="ice" title="冰蓝" style="background:linear-gradient(135deg,#c9f1ff,#2e7fa8)"></button>
       <button class="colorDot" data-color="rainbow" title="彩虹" style="background:linear-gradient(90deg,#ff5a5a,#ffb84d,#fff06a,#7be495,#5ac8fa,#b18cff)"></button>
-      <button class="tierBtn" data-tier="free" type="button" title="基础版无音效">基础版</button>
-      <button class="tierBtn" data-tier="pro" type="button" title="音效版带合成音效">🔊音效版</button>
     </div>
     <div id="themes" class="glass">
       <div class="themeDot" data-theme="gold" style="background:linear-gradient(135deg,#f7c948,#1b2a5e)" title="gold"></div>
@@ -694,9 +688,7 @@
   if (["gold","red","cream","pink","ice","rainbow"].indexOf(colorStyle) < 0) colorStyle = "gold";
   var demo = params.get("demo") || "";
   var SOUND_PARAM = ["k", "q7m2"];
-  var tier = (params.get(SOUND_PARAM[0]) === SOUND_PARAM[1] || params.get("tier") === "pro") ? "pro" : "free";
-  document.body.dataset.tier = tier;
-  document.body.classList.toggle("tier-pro", tier === "pro");
+  /* 最终版默认开启音效，旧 k/tier 参数兼容忽略 */
   var viewMode = params.get("view") === "1" && params.get("edit") !== "1";
   document.body.dataset.mode = viewMode ? "view" : "edit";
   document.body.classList.toggle("view-mode", viewMode);
@@ -715,9 +707,7 @@
       u.searchParams.set("font", document.body.dataset.font);
       u.searchParams.set("color", document.body.dataset.color);
       u.searchParams.set("theme", document.body.dataset.theme);
-      u.searchParams.delete("tier");
-      if (tier === "pro") u.searchParams.set(SOUND_PARAM[0], SOUND_PARAM[1]);
-      else u.searchParams.delete(SOUND_PARAM[0]);
+      u.searchParams.delete("tier"); u.searchParams.delete(SOUND_PARAM[0]);
       u.searchParams.set("to", toName);
       u.searchParams.set("msg", msg);
       u.searchParams.set("from", from);
@@ -735,12 +725,11 @@
       document.body.dataset.color = d.dataset.color; syncStyleBar(); saveStyleToUrl(); });
   });
 
-  /* ===== 音效分档：WebAudio 程序合成，无外部音频文件 =====
-     基础版（默认）全程无声；音效版才播放。
+  /* ===== 音效：WebAudio 程序合成，无外部音频文件 =====
+     默认开启音效，可用喇叭开关静音。
      克制合成：pop / 咩声铃铛 / 开盒琶音 / 彩虹扫频 / 落地 thump / 倒数滴答 / 烟花。 */
   var audioCtx = null, masterGain = null, soundMuted = false;
   function ensureAudio(){
-    if (tier !== "pro") return null;
     try {
       if (!audioCtx) {
         /* 未发生用户交互前不创建上下文，避免解锁后补播开场音 */
@@ -860,23 +849,9 @@
     }
   };
   function playSfx(name, arg){
-    if (tier !== "pro" || soundMuted || !SFX[name]) return;
+    if (soundMuted || !SFX[name]) return;
     try { SFX[name](arg); } catch (e) {}
   }
-  function syncTierBar(){
-    document.querySelectorAll(".tierBtn").forEach(function(b){
-      b.classList.toggle("active", b.dataset.tier === tier); });
-  }
-  syncTierBar();
-  document.querySelectorAll(".tierBtn").forEach(function(b){
-    b.addEventListener("click", function(){
-      tier = b.dataset.tier === "pro" ? "pro" : "free";
-      document.body.dataset.tier = tier;
-      document.body.classList.toggle("tier-pro", tier === "pro");
-      syncTierBar(); saveStyleToUrl();
-      if (tier === "pro") { ensureAudio(); bell(1568, 0, 0.12); bell(2093, 0.1, 0.1); }
-    });
-  });
   var soundBtn = document.getElementById("soundBtn");
   soundBtn.addEventListener("click", function(ev){
     ev.stopPropagation();
@@ -1244,7 +1219,7 @@
   }
   syncCardText();
 
-  /* 姓名可点击反馈：弹跳缩放 + 逐字错峰 + 金色星星 + 震动；音效版咩声随机音调 */
+  /* 姓名可点击反馈：弹跳缩放 + 逐字错峰 + 金色星星 + 震动；咩声随机音调 */
   var nameTapAnims = [];
   function nameStarBurst(){
     var sr = stage.getBoundingClientRect(), nr = nameEl.getBoundingClientRect();
@@ -1271,7 +1246,7 @@
   function nameTap(){
     if (!nameEl.classList.contains("drop")) return;
     if (navigator.vibrate) navigator.vibrate(30);
-    playSfx("sheep", 0.88 + Math.random() * 0.3); /* 基础版 playSfx 自动无声 */
+    playSfx("sheep", 0.88 + Math.random() * 0.3);
     if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     nameTapAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
     nameTapAnims = [];
@@ -1325,9 +1300,7 @@
     u.searchParams.set("font", document.body.dataset.font);
     u.searchParams.set("color", document.body.dataset.color);
     u.searchParams.set("theme", document.body.dataset.theme);
-    u.searchParams.delete("tier");
-    if (tier === "pro") u.searchParams.set(SOUND_PARAM[0], SOUND_PARAM[1]);
-    else u.searchParams.delete(SOUND_PARAM[0]);
+    u.searchParams.delete("tier"); u.searchParams.delete(SOUND_PARAM[0]);
     u.searchParams.delete("demo");
     if (forView) { u.searchParams.set("view", "1"); u.searchParams.delete("edit"); }
     else { u.searchParams.delete("view"); u.searchParams.set("edit", "1"); }
