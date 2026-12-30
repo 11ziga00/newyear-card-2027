@@ -826,6 +826,10 @@
       tone({ type:"sine", freq:540, end:130, dur:0.13, vol:0.34, attack:0.004 });
       noiseBurst({ dur:0.09, filterType:"highpass", freq:1400, vol:0.16 });
     },
+    poke: function(){ /* 点小羊：轻 pop + 小铃铛，无咩声 */
+      tone({ type:"sine", freq:660, end:320, dur:0.1, vol:0.18, attack:0.004 });
+      bell(1760, 0.02, 0.07);
+    },
     sheep: function(){ /* 真实羊叫录音（Freesound satoristudios3，CC0 可商用），base64 内嵌 */
       if (soundMuted) return;
       try {
@@ -1020,7 +1024,7 @@
   });
 
   function pokeSheep(cfg){
-    playSfx("sheep");
+    playSfx("poke"); /* 小羊不咩，仅梗气泡+轻反馈；咩声只在点姓名时 */
     stage.classList.remove("minishake");
     void stage.offsetWidth;
     stage.classList.add("minishake");
