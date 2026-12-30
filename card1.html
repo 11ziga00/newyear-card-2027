@@ -336,7 +336,7 @@
     0%{ opacity:0; transform:scale(.25) rotate(0deg); }
     12%{ opacity:.96; }
     68%{ opacity:.82; }
-    100%{ opacity:0; transform:scale(24) rotate(255deg); } }
+    100%{ opacity:0; transform:scale(32) rotate(255deg); } }
   .rb-core{ position:absolute; inset:8px; border-radius:50%; pointer-events:none;
     background:radial-gradient(circle,#fff 0%,rgba(255,255,255,.92) 24%,rgba(255,214,10,.65) 46%,rgba(255,55,95,.28) 68%,transparent 78%);
     animation:rainbowCore .75s ease-out forwards; }
@@ -1096,8 +1096,66 @@
       .onfinish = (function(node){ return function(){ node.remove(); }; })(p);
     }
   }
+  /* 彩虹圆环推挤姓名/2027/标语：波前扫过时沿径向压缩位移，过后弹簧回弹 */
+  var waveRaf = null, waveTargets = [];
+  function rainbowWavePush(xPct, yPct){
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (waveRaf) cancelAnimationFrame(waveRaf);
+    waveTargets.forEach(function(t){ t.el.style.transform = ""; });
+    var rect = stage.getBoundingClientRect();
+    var bx = rect.width * xPct / 100, by = rect.height * yPct / 100;
+    var els = [document.getElementById("year2027"), document.getElementById("name")]
+      .concat(Array.prototype.slice.call(document.querySelectorAll("#slogan .sg")));
+    waveTargets = [];
+    els.forEach(function(el){
+      if (!el || !el.classList.contains("drop")) return;
+      var r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var cx = r.left + r.width / 2 - rect.left, cy = r.top + r.height / 2 - rect.top;
+      var dx = cx - bx, dy = cy - by;
+      var dist = Math.max(24, Math.hypot(dx, dy));
+      waveTargets.push({ el:el, ux:dx / dist, uy:dy / dist, dist:dist,
+        ang:Math.atan2(dy, dx) * 180 / Math.PI, x:0, v:0,
+        power: el.id === "name" ? 1.15 : (el.id === "year2027" ? .95 : .85) });
+    });
+    if (!waveTargets.length) return;
+    var RMAX = Math.hypot(rect.width, rect.height) * .82, T = 1550, BAND = 105;
+    var start = performance.now(), last = start;
+    function frame(now){
+      var t = now - start, dt = Math.min(.033, (now - last) / 1000); last = now;
+      var p = Math.min(1, t / T);
+      var radius = RMAX * (1 - Math.pow(1 - p, 3)); /* 与圆环扩散近似同步的波前 */
+      var alive = t < 3200;
+      waveTargets.forEach(function(s){
+        var gap = radius - s.dist;
+        var force = 0;
+        if (Math.abs(gap) < BAND) {
+          var fall = Math.cos(gap / BAND * Math.PI / 2);
+          force = 3400 * fall * fall * s.power; /* 波前到达时沿径向推挤 */
+        }
+        /* 弹簧积分：推开后过冲回弹，overshoot 后逐渐停稳 */
+        var acc = force - 95 * s.x - 7.5 * s.v;
+        s.v += acc * dt; s.x += s.v * dt;
+        if (Math.abs(s.x) > .15 || Math.abs(s.v) > 2 || force) alive = true;
+        var squeeze = Math.max(-.3, Math.min(.3, s.v / 950 + s.x / 170));
+        var tilt = squeeze * 16 * (s.ux >= 0 ? 1 : -1);
+        s.el.style.transform =
+          "translate(" + (s.ux * s.x).toFixed(1) + "px," + (s.uy * s.x).toFixed(1) + "px)" +
+          " rotate(" + s.ang.toFixed(1) + "deg) scale(" + (1 - squeeze).toFixed(3) + "," +
+          (1 + squeeze * .55).toFixed(3) + ") rotate(" + (-s.ang).toFixed(1) + "deg)" +
+          " rotate(" + tilt.toFixed(2) + "deg)";
+      });
+      if (alive && t < 4200) { waveRaf = requestAnimationFrame(frame); }
+      else {
+        waveTargets.forEach(function(s){ s.el.style.transform = ""; });
+        waveTargets = []; waveRaf = null;
+      }
+    }
+    waveRaf = requestAnimationFrame(frame);
+  }
   function rainbowBoom(xPct, yPct){
     playSfx("rainbow");
+    rainbowWavePush(xPct, yPct);
     var boom = document.createElement("div");
     boom.className = "rainbow-boom";
     boom.style.left = xPct + "%"; boom.style.top = yPct + "%";
