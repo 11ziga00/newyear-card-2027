@@ -18,14 +18,12 @@
 <style>
 /* 观赏态关键隐藏规则（与主样式重复一份，确保首帧即生效）：
    编辑区/输入框/字体颜色条/主题/生成按钮/模拟按钮/提示/海报弹窗/分享提示全部不显示，
-   只留贺卡本体 + 静音开关 + 延迟出现的“也要做一张” */
+   只留贺卡本体 + 静音开关 */
 html.view-mode #bottom, html.view-mode #editPanel, html.view-mode #styleBar,
 html.view-mode #themes, html.view-mode #actionRow, html.view-mode #posterBtn,
 html.view-mode #shareBtn, html.view-mode #simulateBtn, html.view-mode #hint,
 html.view-mode #posterModal, html.view-mode #shareToast{ display:none !important; }
 html.view-mode #soundBtn{ display:inline-flex !important; }
-html.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
-html.edit-mode #makeOwnBtn{ display:none !important; }
 </style>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -450,10 +448,6 @@ html.edit-mode #makeOwnBtn{ display:none !important; }
     backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
     box-shadow:0 10px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22); }
   #shareBtn:active{ transform:scale(.94); }
-  #makeOwnBtn{ display:none; position:absolute; right:10px;
-    bottom:calc(env(safe-area-inset-bottom,0px) + 10px); z-index:41;
-    padding:5px 9px; font-size:10px; letter-spacing:.12em; text-decoration:none; opacity:.45; }
-  @keyframes makeOwnIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:.45; transform:none; } }
   html.view-mode #bottom, html.view-mode #editPanel, html.view-mode #styleBar,
   html.view-mode #themes, html.view-mode #actionRow, html.view-mode #posterBtn,
   html.view-mode #shareBtn, html.view-mode #simulateBtn, html.view-mode #hint,
@@ -463,8 +457,6 @@ html.edit-mode #makeOwnBtn{ display:none !important; }
   #soundBtn{ display:none; width:38px; height:38px; padding:0; font-size:17px; line-height:1;
     align-items:center; justify-content:center; cursor:pointer; font-family:inherit; }
   html.view-mode #soundBtn, body.view-mode #soundBtn{ display:inline-flex; }
-  html.view-mode #makeOwnBtn, body.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
-  html.edit-mode #makeOwnBtn, body.edit-mode #makeOwnBtn{ display:none !important; }
   #shareToast{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
     z-index:95; transform:translate(-50%,16px); opacity:0; pointer-events:none;
     max-width:88%; padding:11px 18px; border-radius:999px; text-align:center;
@@ -656,7 +648,6 @@ html.edit-mode #makeOwnBtn{ display:none !important; }
     </div>
   </div>
 
-  <a id="makeOwnBtn" class="glass" href="?edit=1">也要做一张</a>
   <div id="shareToast" class="glass" role="status" aria-live="polite"></div>
   <div id="giftModal" aria-hidden="true">
     <button id="giftClose" aria-label="关闭礼物">×</button>
@@ -1470,16 +1461,6 @@ html.edit-mode #makeOwnBtn{ display:none !important; }
       navigator.clipboard.writeText(url).then(done, fallback);
     } else fallback();
   });
-  /* 观赏态低调入口：回到空白编辑态，保留字体/颜色/主题 */
-  (function(){
-    var u = new URL(location.href);
-    ["view","demo","to","msg","from","tier",SOUND_PARAM[0]].forEach(function(k){ u.searchParams.delete(k); });
-    u.searchParams.set("edit", "1");
-    u.searchParams.set("font", document.body.dataset.font);
-    u.searchParams.set("color", document.body.dataset.color);
-    u.searchParams.set("theme", document.body.dataset.theme);
-    document.getElementById("makeOwnBtn").href = u.toString();
-  })();
   /* 分组重磅掉落：2027→姓名→你→又→活过了→一年→！，每组间隔约0.35秒 */
   function dropImpact(el, big){
     if (el.id === "year2027") playSfx("year"); else playSfx("thump", big);
