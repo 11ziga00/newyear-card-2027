@@ -728,7 +728,7 @@
   /* ===== 音效：WebAudio 程序合成，无外部音频文件 =====
      默认开启音效，可用喇叭开关静音。
      克制合成：pop / 咩声铃铛 / 开盒琶音 / 彩虹扫频 / 落地 thump / 倒数滴答 / 零点礼花烟花秀。 */
-  var audioCtx = null, masterGain = null, soundMuted = false;
+  var audioCtx = null, masterGain = null, soundMuted = false, audioPrimed = false;
   function ensureAudio(){
     try {
       if (!audioCtx) {
@@ -738,10 +738,29 @@
         if (!AC) return null;
         audioCtx = new AC();
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = 0.9;
-        masterGain.connect(audioCtx.destination);
+        masterGain.gain.value = 0.95;
+        /* 压缩器兜底：咩声增益加大后也不刺耳/削波 */
+        if (audioCtx.createDynamicsCompressor) {
+          var comp = audioCtx.createDynamicsCompressor();
+          comp.threshold.value = -18; comp.knee.value = 18;
+          comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.18;
+          masterGain.connect(comp); comp.connect(audioCtx.destination);
+        } else {
+          masterGain.connect(audioCtx.destination);
+        }
       }
-      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (audioCtx.state === "suspended" || audioCtx.state === "interrupted") {
+        var rp = audioCtx.resume();
+        if (rp && rp.catch) rp.catch(function(){});
+      }
+      if (!audioPrimed) {
+        /* iOS/微信 WebView 首次手势内播放一帧静音，真正解锁输出通道 */
+        audioPrimed = true;
+        var silent = audioCtx.createBufferSource();
+        silent.buffer = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+        silent.connect(audioCtx.destination);
+        silent.start(0);
+      }
       return audioCtx;
     } catch (e) { return null; }
   }
@@ -785,6 +804,7 @@
     var src = ctx.createBufferSource(); src.buffer = buf;
     var f = ctx.createBiquadFilter();
     f.type = o.filterType || "lowpass";
+    if (o.q) f.Q.value = o.q;
     f.frequency.setValueAtTime(o.freq || 1200, t0);
     if (o.end) f.frequency.exponentialRampToValueAtTime(Math.max(40, o.end), t0 + o.dur);
     var g = ctx.createGain();
@@ -803,13 +823,56 @@
       tone({ type:"sine", freq:540, end:130, dur:0.13, vol:0.34, attack:0.004 });
       noiseBurst({ dur:0.09, filterType:"highpass", freq:1400, vol:0.16 });
     },
-    sheep: function(pitch){ /* 小羊：轻柔咩声滑音 + 小铃铛；pitch 随机防单调 */
-      var p = pitch || 1;
-      tone({ type:"triangle", freq:590*p, end:860*p, dur:0.16, vol:0.2, vibrato:27, vibDepth:34*p,
-             filterFreq:1150*p, q:1.4 });
-      tone({ type:"triangle", freq:860*p, end:540*p, dur:0.24, delay:0.14, vol:0.18, vibrato:27, vibDepth:34*p,
-             filterFreq:1050*p, q:1.4 });
-      bell(1568*p, 0.05, 0.07);
+    sheep: function(pitch){ /* 小羊咩叫：锯齿基频滑音 + 27Hz 颤音调幅 + 谐波/共振峰 + 气息噪声
+       旧版 triangle 经 bandpass 后基频被大幅衰减且增益仅 0.2，几乎听不见；此版峰值约 0.45 */
+      var ctx = ensureAudio(); if (!ctx || soundMuted) return;
+      var p = pitch || (0.94 + Math.random() * 0.14);
+      var t0 = ctx.currentTime + 0.01, dur = 0.62;
+      /* 基频轨迹：起音上扬 -> 保持颤抖 -> 收尾下滑，像真羊“咩——” */
+      var curve = [[0, 505], [0.13, 770], [0.34, 690], [0.5, 575], [dur, 435]];
+      function voice(type, mult, gainVal, detune){
+        var osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = type; osc.detune.value = detune || 0;
+        osc.frequency.setValueAtTime(curve[0][1] * p * mult, t0);
+        for (var i = 1; i < curve.length; i++) {
+          osc.frequency.exponentialRampToValueAtTime(
+            curve[i][1] * p * mult, t0 + curve[i][0]);
+        }
+        g.gain.value = gainVal;
+        osc.connect(g); osc.start(t0); osc.stop(t0 + dur + 0.05);
+        return g;
+      }
+      var mix = ctx.createGain(); mix.gain.value = 1;
+      voice("sawtooth", 1, 0.62, 0).connect(mix);       /* 基频主体，谐波丰富 */
+      voice("triangle", 1, 0.34, 5).connect(mix);       /* 圆润层 */
+      voice("sine", 2, 0.16, 0).connect(mix);           /* 二次谐波 */
+      voice("sine", 3, 0.07, 0).connect(mix);           /* 三次谐波 */
+      /* 颤音调幅：羊叫标志性的抖动 */
+      var voiceGain = ctx.createGain();
+      voiceGain.gain.setValueAtTime(0.0001, t0);
+      voiceGain.gain.exponentialRampToValueAtTime(0.46, t0 + 0.07);
+      voiceGain.gain.setValueAtTime(0.42, t0 + 0.34);
+      voiceGain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      var lfo = ctx.createOscillator(), lfoGain = ctx.createGain();
+      lfo.type = "sine"; lfo.frequency.value = 27;
+      lfoGain.gain.setValueAtTime(0.0001, t0);
+      lfoGain.gain.exponentialRampToValueAtTime(0.17, t0 + 0.1);
+      lfoGain.gain.exponentialRampToValueAtTime(0.05, t0 + dur);
+      lfo.connect(lfoGain); lfoGain.connect(voiceGain.gain);
+      lfo.start(t0); lfo.stop(t0 + dur + 0.05);
+      mix.connect(voiceGain);
+      /* 共振峰：低通主体 + 两个并联带通，模拟口腔共鸣而非衰减基频 */
+      var lp = ctx.createBiquadFilter();
+      lp.type = "lowpass"; lp.frequency.value = 2100 * p; lp.Q.value = 0.6;
+      voiceGain.connect(lp); lp.connect(masterGain);
+      [[920, 1.1, 0.32], [1450, 1.6, 0.18]].forEach(function(fm){
+        var bp = ctx.createBiquadFilter(), fg = ctx.createGain();
+        bp.type = "bandpass"; bp.frequency.value = fm[0] * p; bp.Q.value = fm[1];
+        fg.gain.value = fm[2];
+        voiceGain.connect(bp); bp.connect(fg); fg.connect(masterGain);
+      });
+      /* 气息噪声：轻微沙哑感 */
+      noiseBurst({ dur:dur, delay:0.01, filterType:"bandpass", freq:1150 * p, q:0.9, vol:0.045 });
     },
     gift: function(){ /* 拆礼物：开盒 + 铃铛琶音 */
       tone({ type:"sine", freq:300, end:90, dur:0.18, vol:0.3, attack:0.005 });
@@ -873,7 +936,18 @@
   };
   function playSfx(name, arg){
     if (soundMuted || !SFX[name]) return;
-    try { SFX[name](arg); } catch (e) {}
+    try {
+      var ctx = ensureAudio();
+      if (!ctx) return;
+      if (ctx.state === "running") { SFX[name](arg); return; }
+      /* 首次点击时上下文常处于 suspended：旧版直接排音，resume 完成前
+         声音可能被吞。等真正 running 后再合成，确保第一声咩叫就响。 */
+      var rp = ctx.resume();
+      if (rp && rp.then) {
+        rp.then(function(){ if (!soundMuted) { try { SFX[name](arg); } catch (e) {} } })
+          .catch(function(){});
+      }
+    } catch (e) {}
   }
   /* 零点礼花烟花秀：与 midnight() 的视觉 burst/emoji 雨同步，
      拉炮开场 + 多发烟花错峰升空爆裂，约 7 秒渐弱收尾。
