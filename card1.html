@@ -727,7 +727,7 @@
 
   /* ===== 音效：WebAudio 程序合成，无外部音频文件 =====
      默认开启音效，可用喇叭开关静音。
-     克制合成：pop / 咩声铃铛 / 开盒琶音 / 彩虹扫频 / 落地 thump / 倒数滴答 / 烟花。 */
+     克制合成：pop / 咩声铃铛 / 开盒琶音 / 彩虹扫频 / 落地 thump / 倒数滴答 / 零点礼花烟花秀。 */
   var audioCtx = null, masterGain = null, soundMuted = false;
   function ensureAudio(){
     try {
@@ -838,20 +838,75 @@
       if (!audioCtx) return;
       tone({ type:"sine", freq:last ? 1560 : 1180, dur:0.055, vol:0.13, attack:0.003 });
     },
-    firework: function(){ /* 零点烟花：噪声爆裂 + 余韵噼啪 */
-      tone({ type:"sine", freq:150, end:48, dur:0.5, vol:0.42, attack:0.008 });
-      noiseBurst({ dur:0.85, filterType:"lowpass", freq:2600, end:240, vol:0.34 });
-      for (var i = 0; i < 9; i++) {
-        noiseBurst({ dur:0.05, delay:0.28 + Math.random() * 0.85,
-                     filterType:"highpass", freq:2400 + Math.random() * 1800, vol:0.07 });
+    firework: function(vol){ /* 单发烟花：升空哨声→空中爆裂→噼啪余韵，vol 为整体强度 */
+      var v = vol == null ? 1 : vol;
+      /* 发射升空哨声：频率上滑 + 气流噪声 */
+      tone({ type:"sine", freq:620, end:2350, dur:0.52, vol:0.075 * v, attack:0.06,
+             filterFreq:1900, q:2.4 });
+      noiseBurst({ dur:0.5, filterType:"bandpass", freq:1500, end:3400, vol:0.035 * v });
+      /* 空中爆裂：低频轰响 + 宽频噪声炸开 */
+      tone({ type:"sine", freq:165, end:44, dur:0.62, delay:0.52, vol:0.46 * v, attack:0.006 });
+      noiseBurst({ dur:0.9, delay:0.52, filterType:"lowpass", freq:3000, end:220, vol:0.36 * v });
+      noiseBurst({ dur:0.28, delay:0.52, filterType:"highpass", freq:2600, vol:0.14 * v });
+      /* 噼里啪啦余韵：随机小爆点渐疏 */
+      for (var i = 0; i < 14; i++) {
+        noiseBurst({ dur:0.035 + Math.random() * 0.04,
+                     delay:0.78 + Math.pow(Math.random(), 1.4) * 1.35,
+                     filterType:"highpass", freq:2300 + Math.random() * 2400,
+                     vol:(0.035 + Math.random() * 0.05) * v });
       }
-      bell(2093, 0.55, 0.06);
+      bell(2093, 1.05, 0.045 * v);
+    },
+    popper: function(vol){ /* 礼花拉炮：pop 炸开 + 彩纸沙沙飘落 */
+      var v = vol == null ? 1 : vol;
+      tone({ type:"sine", freq:720, end:150, dur:0.14, vol:0.38 * v, attack:0.003 });
+      noiseBurst({ dur:0.16, filterType:"highpass", freq:1100, vol:0.22 * v });
+      noiseBurst({ dur:0.1, delay:0.03, filterType:"bandpass", freq:2800, vol:0.14 * v });
+      for (var i = 0; i < 10; i++) {
+        noiseBurst({ dur:0.07 + Math.random() * 0.09,
+                     delay:0.12 + Math.random() * 0.85,
+                     filterType:"bandpass", freq:3200 + Math.random() * 2600,
+                     vol:(0.025 + Math.random() * 0.04) * v });
+      }
+      [1568, 2093, 2637].forEach(function(f, i){ bell(f, 0.06 + i * 0.08, 0.07 * v); });
     }
   };
   function playSfx(name, arg){
     if (soundMuted || !SFX[name]) return;
     try { SFX[name](arg); } catch (e) {}
   }
+  /* 零点礼花烟花秀：与 midnight() 的视觉 burst/emoji 雨同步，
+     拉炮开场 + 多发烟花错峰升空爆裂，约 7 秒渐弱收尾。
+     每发用 setTimeout 临发时再合成，中途静音可立即停后续。 */
+  var fireworkShowPlayed = false, fireworkShowPending = false;
+  function playFireworkShow(){
+    if (fireworkShowPlayed || soundMuted) return;
+    var ctx = ensureAudio();
+    if (!ctx || ctx.state !== "running") {
+      /* 未交互被自动播放限制拦下：记待补播，首次点击补播一次 */
+      fireworkShowPending = true;
+      return;
+    }
+    fireworkShowPlayed = true;
+    fireworkShowPending = false;
+    var volleys = [ /* [延迟秒, 强度] 与视觉 burst 节奏呼应后逐渐拉开渐弱 */
+      [0.05, 0.9], [0.5, 1], [1.0, 0.95], [1.55, 0.9], [2.2, 0.82],
+      [2.95, 0.74], [3.8, 0.64], [4.75, 0.54], [5.8, 0.44]
+    ];
+    playSfx("popper", 1);
+    volleys.forEach(function(vl){
+      setTimeout(function(){ playSfx("firework", vl[1]); }, vl[0] * 1000);
+    });
+    setTimeout(function(){ playSfx("popper", 0.7); }, 2600);
+    setTimeout(function(){ playSfx("popper", 0.5); }, 5200);
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach(function(ev){
+    document.addEventListener(ev, function(){
+      if (fireworkShowPending && !soundMuted) {
+        setTimeout(playFireworkShow, 60); /* 等 ensureAudio 先建好上下文 */
+      }
+    }, { passive:true });
+  });
   var soundBtn = document.getElementById("soundBtn");
   soundBtn.addEventListener("click", function(ev){
     ev.stopPropagation();
@@ -1385,7 +1440,6 @@
     sloganDropped = true;
     var groups = Array.prototype.slice.call(document.querySelectorAll("#slogan .drop-group"));
     dropGroups(groups, function(){
-      playSfx("firework");
       document.getElementById("blessing").classList.add("show");
       document.getElementById("sign").classList.add("show");
     });
@@ -1455,6 +1509,7 @@
     midnight();
   }
   function midnight(){
+    playFireworkShow();
     for (var i = 0; i < 7; i++) {
       (function(delay){
         setTimeout(function(){
