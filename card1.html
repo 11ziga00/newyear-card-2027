@@ -120,6 +120,12 @@
     background:linear-gradient(180deg,#fff7ae,#ffb3e2 45%,#8be9ff);
     -webkit-background-clip:text; background-clip:text; color:transparent; }
   #name.slam{ animation:slam .55s cubic-bezier(.6,0,.9,.4) forwards; }
+  /* 姓名可点击：掉落完成后开启，不遮挡其他热点 */
+  #name{ pointer-events:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+  #name.drop{ pointer-events:auto; cursor:pointer; }
+  #name:focus-visible{ outline:3px dashed rgba(255,220,120,.9); outline-offset:6px; border-radius:12px; }
+  .name-star{ position:absolute; z-index:56; pointer-events:none; color:#ffd94d;
+    text-shadow:0 0 10px rgba(255,190,40,.95),0 2px 6px rgba(0,0,0,.45); line-height:1; }
   @keyframes slam{ 0%{opacity:0; transform:translateY(-58vh) scale(1.55);}
     70%{opacity:1; transform:translateY(0) scale(1.07,.87);}
     85%{transform:translateY(-14px) scale(.98,1.05);}
@@ -419,11 +425,12 @@
     backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
     box-shadow:0 10px 26px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22); }
   #shareBtn:active{ transform:scale(.94); }
-  #makeOwnBtn{ display:none; position:absolute; right:12px;
-    bottom:calc(env(safe-area-inset-bottom,0px) + 12px); z-index:41;
-    padding:7px 12px; font-size:11px; letter-spacing:.14em; text-decoration:none; opacity:.78; }
+  #makeOwnBtn{ display:none; position:absolute; right:10px;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 10px); z-index:41;
+    padding:5px 9px; font-size:10px; letter-spacing:.12em; text-decoration:none; opacity:.45; }
+  @keyframes makeOwnIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:.45; transform:none; } }
   body.view-mode #bottom, body.view-mode #simulateBtn{ display:none !important; }
-  /* 音效分档：基础版无声，音效版（tier=pro）才有声音 */
+  /* 音效分档：基础版无声，音效版才有声音 */
   .tierBtn{ background:rgba(255,255,255,.1); color:var(--text); border:1px solid rgba(255,255,255,.35);
     border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; letter-spacing:.08em; font-family:inherit; }
   .tierBtn.active{ background:var(--accent); color:#3a2400; font-weight:900; border-color:#fff; }
@@ -431,7 +438,7 @@
   #soundBtn{ display:none; width:38px; height:38px; padding:0; font-size:17px; line-height:1;
     align-items:center; justify-content:center; cursor:pointer; font-family:inherit; }
   body.view-mode.tier-pro #soundBtn{ display:inline-flex; }
-  body.view-mode #makeOwnBtn{ display:block; }
+  body.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
   body.edit-mode #makeOwnBtn{ display:none !important; }
   #shareToast{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
     z-index:95; transform:translate(-50%,16px); opacity:0; pointer-events:none;
@@ -581,7 +588,7 @@
   <div id="nameWrap">
     <div id="eyebrow">2026 → 2027 跨年</div>
     <div id="year2027" class="drop-group">2027</div>
-    <div id="name" class="drop-group"></div>
+    <div id="name" class="drop-group" role="button" tabindex="0" aria-label="点击姓名" title="点我"></div>
     <div id="bigCountdown">--</div>
     <div id="cdLabel">距 2027 零点</div>
     <div id="sprintTag">冲刺中！</div>
@@ -686,7 +693,8 @@
   var colorStyle = params.get("color") || "gold";
   if (["gold","red","cream","pink","ice","rainbow"].indexOf(colorStyle) < 0) colorStyle = "gold";
   var demo = params.get("demo") || "";
-  var tier = params.get("tier") === "pro" ? "pro" : "free";
+  var SOUND_PARAM = ["k", "q7m2"];
+  var tier = (params.get(SOUND_PARAM[0]) === SOUND_PARAM[1] || params.get("tier") === "pro") ? "pro" : "free";
   document.body.dataset.tier = tier;
   document.body.classList.toggle("tier-pro", tier === "pro");
   var viewMode = params.get("view") === "1" && params.get("edit") !== "1";
@@ -707,7 +715,9 @@
       u.searchParams.set("font", document.body.dataset.font);
       u.searchParams.set("color", document.body.dataset.color);
       u.searchParams.set("theme", document.body.dataset.theme);
-      u.searchParams.set("tier", tier);
+      u.searchParams.delete("tier");
+      if (tier === "pro") u.searchParams.set(SOUND_PARAM[0], SOUND_PARAM[1]);
+      else u.searchParams.delete(SOUND_PARAM[0]);
       u.searchParams.set("to", toName);
       u.searchParams.set("msg", msg);
       u.searchParams.set("from", from);
@@ -726,7 +736,7 @@
   });
 
   /* ===== 音效分档：WebAudio 程序合成，无外部音频文件 =====
-     基础版（tier=free，默认）全程无声；音效版（tier=pro）才播放。
+     基础版（默认）全程无声；音效版才播放。
      克制合成：pop / 咩声铃铛 / 开盒琶音 / 彩虹扫频 / 落地 thump / 倒数滴答 / 烟花。 */
   var audioCtx = null, masterGain = null, soundMuted = false;
   function ensureAudio(){
@@ -804,12 +814,13 @@
       tone({ type:"sine", freq:540, end:130, dur:0.13, vol:0.34, attack:0.004 });
       noiseBurst({ dur:0.09, filterType:"highpass", freq:1400, vol:0.16 });
     },
-    sheep: function(){ /* 小羊：轻柔咩声滑音 + 小铃铛 */
-      tone({ type:"triangle", freq:590, end:860, dur:0.16, vol:0.2, vibrato:27, vibDepth:34,
-             filterFreq:1150, q:1.4 });
-      tone({ type:"triangle", freq:860, end:540, dur:0.24, delay:0.14, vol:0.18, vibrato:27, vibDepth:34,
-             filterFreq:1050, q:1.4 });
-      bell(1568, 0.05, 0.07);
+    sheep: function(pitch){ /* 小羊：轻柔咩声滑音 + 小铃铛；pitch 随机防单调 */
+      var p = pitch || 1;
+      tone({ type:"triangle", freq:590*p, end:860*p, dur:0.16, vol:0.2, vibrato:27, vibDepth:34*p,
+             filterFreq:1150*p, q:1.4 });
+      tone({ type:"triangle", freq:860*p, end:540*p, dur:0.24, delay:0.14, vol:0.18, vibrato:27, vibDepth:34*p,
+             filterFreq:1050*p, q:1.4 });
+      bell(1568*p, 0.05, 0.07);
     },
     gift: function(){ /* 拆礼物：开盒 + 铃铛琶音 */
       tone({ type:"sine", freq:300, end:90, dur:0.18, vol:0.3, attack:0.005 });
@@ -825,6 +836,14 @@
     thump: function(big){ /* 分组掉落砸下：低沉 thump */
       tone({ type:"sine", freq:big ? 118 : 96, end:42, dur:0.3, vol:big ? 0.5 : 0.32, attack:0.006 });
       noiseBurst({ dur:0.12, filterType:"lowpass", freq:420, end:120, vol:big ? 0.2 : 0.12 });
+    },
+    year: function(){ /* 2027 落地：最重砸地 + 金属铃音余韵，与姓名组区分 */
+      tone({ type:"sine", freq:132, end:36, dur:0.55, vol:0.62, attack:0.005 });
+      tone({ type:"triangle", freq:196, end:64, dur:0.38, vol:0.22, attack:0.005 });
+      noiseBurst({ dur:0.2, filterType:"lowpass", freq:620, end:110, vol:0.26 });
+      noiseBurst({ dur:0.1, delay:0.02, filterType:"bandpass", freq:2400, q:2.2, vol:0.1 });
+      [1174.7, 1568, 2093, 2637].forEach(function(f, i){ bell(f, 0.04 + i * 0.07, 0.13); });
+      tone({ type:"sine", freq:3520, dur:0.7, delay:0.1, vol:0.045, attack:0.004 });
     },
     tick: function(last){ /* 最后10秒滴答；无用户交互时不强行创建上下文 */
       if (!audioCtx) return;
@@ -1151,6 +1170,7 @@
       var lift = ((i * 53) % 7) - 3;
       var scale = 0.96 + ((i * 29) % 5) * 0.025;  /* 大小错落 */
       sp.style.transform = "translateY(" + lift + "px) rotate(" + tilt + "deg) scale(" + scale.toFixed(3) + ")";
+      sp.dataset.lift = lift; sp.dataset.tilt = tilt; sp.dataset.scale = scale.toFixed(3);
       nameEl.appendChild(sp);
     });
     nameEl.style.fontSize = Array.from(toName).length >= 4 ? "clamp(46px,13vw,82px)" : "";
@@ -1165,6 +1185,64 @@
     document.getElementById("letterFrom").textContent = "—— " + from;
   }
   syncCardText();
+
+  /* 姓名可点击反馈：弹跳缩放 + 逐字错峰 + 金色星星 + 震动；音效版咩声随机音调 */
+  var nameTapAnims = [];
+  function nameStarBurst(){
+    var sr = stage.getBoundingClientRect(), nr = nameEl.getBoundingClientRect();
+    var cx = nr.left - sr.left + nr.width / 2, cy = nr.top - sr.top + nr.height / 2;
+    var glyphs = ["✦","★","✧","●"];
+    for (var i = 0; i < 22; i++) {
+      var st = document.createElement("div");
+      st.className = "name-star";
+      st.textContent = glyphs[i % glyphs.length];
+      st.style.fontSize = (10 + Math.random() * 16) + "px";
+      st.style.left = (cx + (Math.random() - .5) * nr.width * .8) + "px";
+      st.style.top = cy + "px";
+      if (i % 4 === 3) st.style.color = "#fff3c4";
+      stage.appendChild(st);
+      var ang = Math.random() * Math.PI * 2, dist = 46 + Math.random() * 105;
+      var dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist - 42;
+      st.animate([
+        { transform:"translate(-50%,-50%) scale(.4) rotate(0deg)", opacity:1 },
+        { transform:"translate(calc(-50% + " + dx + "px), calc(-50% + " + (dy + 70) + "px)) scale(1.15) rotate(" + (Math.random()*360-180) + "deg)", opacity:0 }
+      ], { duration: 680 + Math.random() * 420, easing:"cubic-bezier(.15,.8,.4,1)" })
+      .onfinish = (function(node){ return function(){ node.remove(); }; })(st);
+    }
+  }
+  function nameTap(){
+    if (!nameEl.classList.contains("drop")) return;
+    if (navigator.vibrate) navigator.vibrate(30);
+    playSfx("sheep", 0.88 + Math.random() * 0.3); /* 基础版 playSfx 自动无声 */
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    nameTapAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
+    nameTapAnims = [];
+    nameTapAnims.push(nameEl.animate([
+      { transform:"translateY(0) scale(1,1)", opacity:1 },
+      { transform:"translateY(6px) scale(1.12,.82)", opacity:1, offset:.28 },
+      { transform:"translateY(-18px) scale(.96,1.08)", opacity:1, offset:.55 },
+      { transform:"translateY(0) scale(1.04,.96)", opacity:1, offset:.78 },
+      { transform:"translateY(0) scale(1,1)", opacity:1 }
+    ], { duration:560, easing:"cubic-bezier(.2,1.4,.4,1)" }));
+    nameEl.querySelectorAll(".name-char").forEach(function(sp, i){
+      var lift = +sp.dataset.lift || 0, tilt = +sp.dataset.tilt || 0, sc = +sp.dataset.scale || 1;
+      function tf(y, r, sx, sy){
+        return "translateY(" + (lift + y) + "px) rotate(" + (tilt + r) + "deg) scale(" + (sc*sx) + "," + (sc*sy) + ")";
+      }
+      nameTapAnims.push(sp.animate([
+        { transform:tf(0,0,1,1) },
+        { transform:tf(4,-3,1.14,.8), offset:.3 },
+        { transform:tf(-22,4,.95,1.1), offset:.58 },
+        { transform:tf(0,0,1.05,.95), offset:.8 },
+        { transform:tf(0,0,1,1) }
+      ], { duration:520, delay:i * 65, easing:"cubic-bezier(.2,1.5,.4,1)" }));
+    });
+    nameStarBurst();
+  }
+  nameEl.addEventListener("click", function(ev){ ev.stopPropagation(); nameTap(); });
+  nameEl.addEventListener("keydown", function(ev){
+    if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); nameTap(); }
+  });
 
   /* 编辑态输入：实时同步贺卡、海报与分享链接；观赏态整块 UI 已由 CSS 隐藏 */
   var editTo = document.getElementById("editTo");
@@ -1189,7 +1267,9 @@
     u.searchParams.set("font", document.body.dataset.font);
     u.searchParams.set("color", document.body.dataset.color);
     u.searchParams.set("theme", document.body.dataset.theme);
-    u.searchParams.set("tier", tier);
+    u.searchParams.delete("tier");
+    if (tier === "pro") u.searchParams.set(SOUND_PARAM[0], SOUND_PARAM[1]);
+    else u.searchParams.delete(SOUND_PARAM[0]);
     u.searchParams.delete("demo");
     if (forView) { u.searchParams.set("view", "1"); u.searchParams.delete("edit"); }
     else { u.searchParams.delete("view"); u.searchParams.set("edit", "1"); }
@@ -1224,17 +1304,16 @@
   /* 观赏态低调入口：回到空白编辑态，保留字体/颜色/主题 */
   (function(){
     var u = new URL(location.href);
-    ["view","demo","to","msg","from"].forEach(function(k){ u.searchParams.delete(k); });
+    ["view","demo","to","msg","from","tier",SOUND_PARAM[0]].forEach(function(k){ u.searchParams.delete(k); });
     u.searchParams.set("edit", "1");
     u.searchParams.set("font", document.body.dataset.font);
     u.searchParams.set("color", document.body.dataset.color);
     u.searchParams.set("theme", document.body.dataset.theme);
-    u.searchParams.set("tier", tier);
     document.getElementById("makeOwnBtn").href = u.toString();
   })();
   /* 分组重磅掉落：2027→姓名→你→又→活过了→一年→！，每组间隔约0.35秒 */
   function dropImpact(el, big){
-    playSfx("thump", big);
+    if (el.id === "year2027") playSfx("year"); else playSfx("thump", big);
     var rect = stage.getBoundingClientRect();
     var r = el.getBoundingClientRect();
     var px = (r.left + r.width / 2 - rect.left) / rect.width * 100;
