@@ -1,6 +1,32 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<script>
+/* 收信端防闪烁：head 最早处同步判定观赏/编辑态，首帧前给 <html> 加类，
+   避免底部脚本执行前编辑界面先渲染一帧。判定与主脚本一致：view=1 且 edit!=1 */
+(function(){
+  var view = false;
+  try {
+    var q = new URLSearchParams(location.search);
+    view = q.get("view") === "1" && q.get("edit") !== "1";
+  } catch (e) {
+    view = /[?&]view=1(?:&|$)/.test(location.search) && !/[?&]edit=1(?:&|$)/.test(location.search);
+  }
+  document.documentElement.classList.add(view ? "view-mode" : "edit-mode");
+})();
+</script>
+<style>
+/* 观赏态关键隐藏规则（与主样式重复一份，确保首帧即生效）：
+   编辑区/输入框/字体颜色条/主题/生成按钮/模拟按钮/提示/海报弹窗/分享提示全部不显示，
+   只留贺卡本体 + 静音开关 + 延迟出现的“也要做一张” */
+html.view-mode #bottom, html.view-mode #editPanel, html.view-mode #styleBar,
+html.view-mode #themes, html.view-mode #actionRow, html.view-mode #posterBtn,
+html.view-mode #shareBtn, html.view-mode #simulateBtn, html.view-mode #hint,
+html.view-mode #posterModal, html.view-mode #shareToast{ display:none !important; }
+html.view-mode #soundBtn{ display:inline-flex !important; }
+html.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
+html.edit-mode #makeOwnBtn{ display:none !important; }
+</style>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>你又活过了一年 · 跨年贺卡</title>
@@ -428,14 +454,17 @@
     bottom:calc(env(safe-area-inset-bottom,0px) + 10px); z-index:41;
     padding:5px 9px; font-size:10px; letter-spacing:.12em; text-decoration:none; opacity:.45; }
   @keyframes makeOwnIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:.45; transform:none; } }
+  html.view-mode #bottom, html.view-mode #editPanel, html.view-mode #styleBar,
+  html.view-mode #themes, html.view-mode #actionRow, html.view-mode #posterBtn,
+  html.view-mode #shareBtn, html.view-mode #simulateBtn, html.view-mode #hint,
+  html.view-mode #posterModal, html.view-mode #shareToast,
   body.view-mode #bottom, body.view-mode #simulateBtn{ display:none !important; }
   /* 音效默认开启，观赏态保留静音开关 */
-    border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; letter-spacing:.08em; font-family:inherit; }
   #soundBtn{ display:none; width:38px; height:38px; padding:0; font-size:17px; line-height:1;
     align-items:center; justify-content:center; cursor:pointer; font-family:inherit; }
-  body.view-mode #soundBtn{ display:inline-flex; }
-  body.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
-  body.edit-mode #makeOwnBtn{ display:none !important; }
+  html.view-mode #soundBtn, body.view-mode #soundBtn{ display:inline-flex; }
+  html.view-mode #makeOwnBtn, body.view-mode #makeOwnBtn{ display:block; animation:makeOwnIn 1s ease 6s both; }
+  html.edit-mode #makeOwnBtn, body.edit-mode #makeOwnBtn{ display:none !important; }
   #shareToast{ position:absolute; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 24px);
     z-index:95; transform:translate(-50%,16px); opacity:0; pointer-events:none;
     max-width:88%; padding:11px 18px; border-radius:999px; text-align:center;
@@ -693,6 +722,8 @@
   document.body.dataset.mode = viewMode ? "view" : "edit";
   document.body.classList.toggle("view-mode", viewMode);
   document.body.classList.toggle("edit-mode", !viewMode);
+  document.documentElement.classList.toggle("view-mode", viewMode);
+  document.documentElement.classList.toggle("edit-mode", !viewMode);
   document.body.dataset.font = fontStyle;
   document.body.dataset.color = colorStyle;
   function syncStyleBar(){
