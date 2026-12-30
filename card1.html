@@ -794,8 +794,39 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
         silent.connect(audioCtx.destination);
         silent.start(0);
       }
+      preloadSheepBuffer();
       return audioCtx;
     } catch (e) { return null; }
+  }
+  /* 羊叫预解码为 WebAudio buffer：零点每秒10声重叠播放时
+     不再每声新建 Audio 解码 data URI（并发媒体数受限、易被吞声），
+     改用 BufferSource 多路叠加，经 masterGain 压缩器防爆音。 */
+  var sheepBuffer = null, sheepBufferLoading = false;
+  function preloadSheepBuffer(){
+    if (!audioCtx || sheepBuffer || sheepBufferLoading || typeof SHEEP_BAA_DATA_URI === "undefined") return;
+    sheepBufferLoading = true;
+    try {
+      var b64 = SHEEP_BAA_DATA_URI.split(",")[1];
+      var bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var done = function(buf){ sheepBuffer = buf; sheepBufferLoading = false; };
+      var fail = function(){ sheepBufferLoading = false; };
+      var pr = audioCtx.decodeAudioData(bytes.buffer, done, fail);
+      if (pr && pr.catch) pr.catch(fail);
+    } catch (e) { sheepBufferLoading = false; }
+  }
+  function playSheepBuffer(volFactor){
+    if (!audioCtx || !sheepBuffer || audioCtx.state !== "running") return false;
+    try {
+      var src = audioCtx.createBufferSource();
+      src.buffer = sheepBuffer;
+      src.playbackRate.value = 0.95 + Math.random() * 0.1;
+      var g = audioCtx.createGain();
+      g.gain.value = Math.max(0, Math.min(1, 0.95 * volFactor));
+      src.connect(g); g.connect(masterGain);
+      src.start(0);
+      return true;
+    } catch (e) { return false; }
   }
   /* 浏览器自动播放限制：首次点击/按键后初始化 */
   ["pointerdown", "keydown", "touchstart"].forEach(function(ev){
@@ -863,12 +894,14 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
       tone({ type:"sine", freq:660, end:320, dur:0.1, vol:0.18, attack:0.004 });
       bell(1760, 0.02, 0.07);
     },
-    sheep: function(opts){ /* 真实羊叫录音（Freesound satoristudios3，CC0 可商用），base64 内嵌；每次新建 Audio 可重叠播放，opts.vol 为音量系数 */
+    sheep: function(opts){ /* 真实羊叫录音（Freesound satoristudios3，CC0 可商用），base64 内嵌；
+         优先 WebAudio buffer 多路重叠，buffer 未就绪时新建 Audio 兜底。opts.vol 为音量系数 */
       if (soundMuted) return;
+      var volFactor = (opts && typeof opts === "object" && opts.vol != null) ? opts.vol : 1;
+      if (playSheepBuffer(volFactor)) return;
       try {
         var baa = new Audio(SHEEP_BAA_DATA_URI);
         baa.preload = "auto";
-        var volFactor = (opts && typeof opts === "object" && opts.vol != null) ? opts.vol : 1;
         baa.volume = Math.max(0, Math.min(1, 0.95 * volFactor));
         baa.playbackRate = 0.95 + Math.random() * 0.1; /* 0.95–1.05 随机变调 */
         if ("preservesPitch" in baa) baa.preservesPitch = false;
@@ -949,8 +982,13 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (soundMuted || !SFX[name]) return;
     try {
       var ctx = ensureAudio();
-      if (!ctx) return;
-      if (ctx.state === "running") { SFX[name](arg); return; }
+      if (!ctx) {
+        /* 羊叫有 HTMLAudio 兜底，不依赖 WebAudio 上下文；
+           此前 ctx 建不起来就整声丢弃，是零点没声的原因之一 */
+        if (name === "sheep") { try { SFX.sheep(arg); } catch (e) {} }
+        return;
+      }
+      if (ctx.state === "running" || name === "sheep") { SFX[name](arg); return; }
       /* 首次点击时上下文常处于 suspended：旧版直接排音，resume 完成前
          声音可能被吞。等真正 running 后再播放，确保第一声就响。 */
       var rp = ctx.resume();
@@ -1422,45 +1460,41 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); nameTap(); }
   });
 
-  /* 零点自动庆祝：姓名跳动 5 秒 + 原版羊叫每秒 3 声叫满 5 秒（间隔约 333ms，共 15 声，
-     录音约 1.2 秒会重叠，单声音量降至约 55% 防糊），
+  /* 零点自动庆祝：姓名跳动 5 秒 + 原版羊叫每秒 10 声叫满 5 秒（间隔 100ms，共 50 声，
+     录音约 1.2 秒多路重叠，单声音量系数 0.7，经压缩器防爆），
      真实零点 / 模拟零点 / demo=post 都经 enterPost() 触发，只跑一次。
      自动播放被拦截（无用户交互、音频上下文建不起来）时记待补播，
-     首次交互补播一声并跳一下；静音时不咩、也不记待补播，中途静音停后续声。 */
+     首次交互补播整串并跳一下；静音时不咩、也不记待补播，中途静音停后续声。 */
   var midnightNameDone = false, midnightBaaPending = false;
+  function startMidnightBaaSequence(){
+    /* 每秒10声×5秒=50声，间隔100ms，末声约4900ms起声 */
+    for (var i = 0; i < 50; i++) {
+      setTimeout(function(){
+        if (!soundMuted) playSfx("sheep", { vol: 0.7 });
+      }, i * 100);
+    }
+  }
   function tryMidnightBaa(){
     if (soundMuted) { midnightBaaPending = false; return; }
-    var ctx = ensureAudio();
-    if (!ctx) { midnightBaaPending = true; return; }
-    if (ctx.state === "running") {
-      midnightBaaPending = false;
-      playSfx("sheep", { vol: 0.55 });
+    ensureAudio(); /* 建上下文并预解码羊叫 buffer（模拟零点点击本身就是手势） */
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      /* 真零点且从未交互：自动播放必被拦，记待补播，首次交互补整串 */
+      midnightBaaPending = true;
       return;
     }
-    midnightBaaPending = true;
-    var rp = ctx.resume();
-    if (rp && rp.then) {
-      rp.then(function(){
-        if (midnightBaaPending && !soundMuted) {
-          midnightBaaPending = false;
-          playSfx("sheep", { vol: 0.55 });
-        }
-      }).catch(function(){ /* 仍被拦截：等首次交互补播 */ });
-    }
+    midnightBaaPending = false;
+    startMidnightBaaSequence();
   }
   ["pointerdown", "keydown", "touchstart"].forEach(function(ev){
     document.addEventListener(ev, function(e){
       if (!midnightBaaPending || soundMuted) return;
-      /* 点的正是姓名：nameTap 本身会咩，只清标记防双声 */
-      if (e.target && e.target.closest && e.target.closest("#name")) {
-        midnightBaaPending = false;
-        return;
-      }
+      /* 点的正是姓名：nameTap 本身会咩，仍补整串连咩 */
+
       setTimeout(function(){
         if (!midnightBaaPending || soundMuted) return;
         midnightBaaPending = false;
         ensureAudio();
-        playSfx("sheep");
+        startMidnightBaaSequence();
         nameBounce();
       }, 60);
     }, { passive:true });
@@ -1477,10 +1511,7 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     }
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     nameBounce();
-    tryMidnightBaa(); /* 第 1 声（0ms），其后每约 333ms 一声，共 15 声，末声约 4667ms */
-    for (var baaIndex = 1; baaIndex < 15; baaIndex++) {
-      setTimeout(tryMidnightBaa, Math.round(baaIndex * 1000 / 3));
-    }
+    tryMidnightBaa(); /* 启动连咩序列：每秒10声×5秒共50声 */
     var bounceStart = Date.now();
     var bounceTimer = setInterval(function(){
       if (Date.now() - bounceStart >= 4400) { clearInterval(bounceTimer); return; }
