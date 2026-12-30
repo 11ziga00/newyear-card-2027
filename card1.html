@@ -715,6 +715,16 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
   document.body.classList.toggle("edit-mode", !viewMode);
   document.documentElement.classList.toggle("view-mode", viewMode);
   document.documentElement.classList.toggle("edit-mode", !viewMode);
+  /* 收信端从底层挖干净：观赏态直接把编辑区节点从 DOM 移除（非 CSS 隐藏），
+     任何点击交互后都不可能再出现；编辑态保留全部节点。 */
+  if (viewMode) {
+    ["bottom", "editPanel", "styleBar", "themes", "actionRow", "hint",
+     "posterBtn", "shareBtn", "simulateBtn", "shareToast", "posterModal"]
+    .forEach(function(id){
+      var el = document.getElementById(id);
+      if (el) el.remove();
+    });
+  }
   document.body.dataset.font = fontStyle;
   document.body.dataset.color = colorStyle;
   function syncStyleBar(){
@@ -724,6 +734,7 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
       d.classList.toggle("active", d.dataset.color === document.body.dataset.color); });
   }
   function saveStyleToUrl(){
+    if (viewMode) return;
     try {
       var u = new URL(location.href);
       u.searchParams.set("font", document.body.dataset.font);
@@ -1406,19 +1417,23 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); nameTap(); }
   });
 
-  /* 编辑态输入：实时同步贺卡、海报与分享链接；观赏态整块 UI 已由 CSS 隐藏 */
+  /* 编辑态输入：实时同步贺卡、海报与分享链接；观赏态节点已从 DOM 移除，此处全部空守卫 */
   var editTo = document.getElementById("editTo");
   var editMsg = document.getElementById("editMsg");
   var editFrom = document.getElementById("editFrom");
-  editTo.value = toName; editMsg.value = msg; editFrom.value = from;
+  if (editTo && editMsg && editFrom) {
+    editTo.value = toName; editMsg.value = msg; editFrom.value = from;
+  }
   function readEditor(){
-    toName = editTo.value.trim() || "小满";
-    msg = editMsg.value.trim() || "新年都要好好的";
-    from = editFrom.value.trim() || "阿树";
+    if (editTo && editMsg && editFrom) {
+      toName = editTo.value.trim() || "小满";
+      msg = editMsg.value.trim() || "新年都要好好的";
+      from = editFrom.value.trim() || "阿树";
+    }
     syncCardText();
   }
   [editTo, editMsg, editFrom].forEach(function(input){
-    input.addEventListener("input", function(){ readEditor(); saveStyleToUrl(); });
+    if (input) input.addEventListener("input", function(){ readEditor(); saveStyleToUrl(); });
   });
 
   function buildCardUrl(forView){
@@ -1431,19 +1446,20 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     u.searchParams.set("theme", document.body.dataset.theme);
     u.searchParams.delete("tier"); u.searchParams.delete(SOUND_PARAM[0]);
     u.searchParams.delete("demo");
-    if (forView) { u.searchParams.set("view", "1"); u.searchParams.delete("edit"); }
-    else { u.searchParams.delete("view"); u.searchParams.set("edit", "1"); }
+    u.searchParams.set("view", "1"); u.searchParams.delete("edit");
     return u.toString();
   }
   var toastTimer = null;
   function showShareToast(text){
     var toast = document.getElementById("shareToast");
+    if (!toast) return;
     toast.textContent = text;
     toast.classList.add("show");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 2600);
   }
-  document.getElementById("shareBtn").addEventListener("click", function(){
+  var shareBtnEl = document.getElementById("shareBtn");
+  if (shareBtnEl) shareBtnEl.addEventListener("click", function(){
     readEditor();
     var url = buildCardUrl(true);
     function done(){ showShareToast("分享链接已复制，好友打开只看干净贺卡"); }
@@ -1604,7 +1620,8 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     setTimeout(function(){ document.getElementById("modal").classList.add("open"); }, 2700);
     if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
   }
-  document.getElementById("simulateBtn").addEventListener("click", function(){ firedMidnight = true; enterPost(); });
+  var simulateBtnEl = document.getElementById("simulateBtn");
+  if (simulateBtnEl) simulateBtnEl.addEventListener("click", function(){ firedMidnight = true; enterPost(); });
   document.getElementById("modalClose").addEventListener("click", function(){
     document.getElementById("modal").classList.remove("open");
   });
@@ -1709,7 +1726,8 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     return canvas.toDataURL("image/png");
   }
-  document.getElementById("posterBtn").addEventListener("click", function(){
+  var posterBtnEl = document.getElementById("posterBtn");
+  if (posterBtnEl) posterBtnEl.addEventListener("click", function(){
     readEditor();
     function show(){
       var url = drawPoster();
@@ -1720,8 +1738,10 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (bgImg.complete && bgImg.naturalWidth) show();
     else bgImg.addEventListener("load", show, { once:true });
   });
-  document.getElementById("closePoster").addEventListener("click", function(){
-    document.getElementById("posterModal").classList.remove("open");
+  var closePosterEl = document.getElementById("closePoster");
+  if (closePosterEl) closePosterEl.addEventListener("click", function(){
+    var pm = document.getElementById("posterModal");
+    if (pm) pm.classList.remove("open");
   });
 
   /* 拆礼物：点击礼物热点弹出礼物盒，拆开随机惊喜，可重复拆 */
