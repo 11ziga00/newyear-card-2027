@@ -863,12 +863,13 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
       tone({ type:"sine", freq:660, end:320, dur:0.1, vol:0.18, attack:0.004 });
       bell(1760, 0.02, 0.07);
     },
-    sheep: function(){ /* 真实羊叫录音（Freesound satoristudios3，CC0 可商用），base64 内嵌 */
+    sheep: function(opts){ /* 真实羊叫录音（Freesound satoristudios3，CC0 可商用），base64 内嵌；每次新建 Audio 可重叠播放，opts.vol 为音量系数 */
       if (soundMuted) return;
       try {
         var baa = new Audio(SHEEP_BAA_DATA_URI);
         baa.preload = "auto";
-        baa.volume = 0.95;
+        var volFactor = (opts && typeof opts === "object" && opts.vol != null) ? opts.vol : 1;
+        baa.volume = Math.max(0, Math.min(1, 0.95 * volFactor));
         baa.playbackRate = 0.95 + Math.random() * 0.1; /* 0.95–1.05 随机变调 */
         if ("preservesPitch" in baa) baa.preservesPitch = false;
         if ("mozPreservesPitch" in baa) baa.mozPreservesPitch = false;
@@ -1387,6 +1388,10 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (!nameEl.classList.contains("drop")) return;
     if (navigator.vibrate) navigator.vibrate(30);
     playSfx("sheep", 0.88 + Math.random() * 0.3);
+    nameBounce();
+  }
+  /* 姓名弹跳动画本体（点击与零点自动跳动共用）：整体 squash + 逐字错峰 + 金星 */
+  function nameBounce(){
     if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     nameTapAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
     nameTapAnims = [];
@@ -1416,6 +1421,77 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
   nameEl.addEventListener("keydown", function(ev){
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); nameTap(); }
   });
+
+  /* 零点自动庆祝：姓名跳动 5 秒 + 原版羊叫每秒 3 声叫满 5 秒（间隔约 333ms，共 15 声，
+     录音约 1.2 秒会重叠，单声音量降至约 55% 防糊），
+     真实零点 / 模拟零点 / demo=post 都经 enterPost() 触发，只跑一次。
+     自动播放被拦截（无用户交互、音频上下文建不起来）时记待补播，
+     首次交互补播一声并跳一下；静音时不咩、也不记待补播，中途静音停后续声。 */
+  var midnightNameDone = false, midnightBaaPending = false;
+  function tryMidnightBaa(){
+    if (soundMuted) { midnightBaaPending = false; return; }
+    var ctx = ensureAudio();
+    if (!ctx) { midnightBaaPending = true; return; }
+    if (ctx.state === "running") {
+      midnightBaaPending = false;
+      playSfx("sheep", { vol: 0.55 });
+      return;
+    }
+    midnightBaaPending = true;
+    var rp = ctx.resume();
+    if (rp && rp.then) {
+      rp.then(function(){
+        if (midnightBaaPending && !soundMuted) {
+          midnightBaaPending = false;
+          playSfx("sheep", { vol: 0.55 });
+        }
+      }).catch(function(){ /* 仍被拦截：等首次交互补播 */ });
+    }
+  }
+  ["pointerdown", "keydown", "touchstart"].forEach(function(ev){
+    document.addEventListener(ev, function(e){
+      if (!midnightBaaPending || soundMuted) return;
+      /* 点的正是姓名：nameTap 本身会咩，只清标记防双声 */
+      if (e.target && e.target.closest && e.target.closest("#name")) {
+        midnightBaaPending = false;
+        return;
+      }
+      setTimeout(function(){
+        if (!midnightBaaPending || soundMuted) return;
+        midnightBaaPending = false;
+        ensureAudio();
+        playSfx("sheep");
+        nameBounce();
+      }, 60);
+    }, { passive:true });
+  });
+  function startMidnightNameCelebration(attempt){
+    if (!attempt) {
+      if (midnightNameDone) return;
+      midnightNameDone = true;
+    }
+    /* 零点后才打开页面时姓名还没掉落完：等它落地再跳，最多等约 5 秒 */
+    if (!nameEl.classList.contains("drop") && (attempt || 0) < 20) {
+      setTimeout(function(){ startMidnightNameCelebration((attempt || 0) + 1); }, 250);
+      return;
+    }
+    if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
+    nameBounce();
+    tryMidnightBaa(); /* 第 1 声（0ms），其后每约 333ms 一声，共 15 声，末声约 4667ms */
+    for (var baaIndex = 1; baaIndex < 15; baaIndex++) {
+      setTimeout(tryMidnightBaa, Math.round(baaIndex * 1000 / 3));
+    }
+    var bounceStart = Date.now();
+    var bounceTimer = setInterval(function(){
+      if (Date.now() - bounceStart >= 4400) { clearInterval(bounceTimer); return; }
+      nameBounce();
+    }, 620);
+    setTimeout(function(){
+      clearInterval(bounceTimer);
+      nameTapAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
+      nameTapAnims = [];
+    }, 5000);
+  }
 
   /* 编辑态输入：实时同步贺卡、海报与分享链接；观赏态节点已从 DOM 移除，此处全部空守卫 */
   var editTo = document.getElementById("editTo");
@@ -1587,6 +1663,7 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     cdEl.textContent = "2027 到啦";
     startSloganDrop();
     midnight();
+    startMidnightNameCelebration();
   }
   function midnight(){
     playFireworkShow();
