@@ -1460,42 +1460,70 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
     if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); nameTap(); }
   });
 
-  /* 零点自动庆祝：姓名跳动 5 秒 + 原版羊叫每秒 10 声叫满 5 秒（间隔 100ms，共 50 声，
-     录音约 1.2 秒多路重叠，单声音量系数 0.7，经压缩器防爆），
+  /* 零点自动庆祝：姓名抖动与原版羊叫严格同步——同一条 100ms 节奏序列，
+     每秒 10 次、抖/叫满 5 秒共 50 次，每次咩声触发的同一时刻姓名快速抖一下
+     （小幅位移/旋转/缩放，逐字小错峰），不再用原来的 620ms 大跳节奏。
      真实零点 / 模拟零点 / demo=post 都经 enterPost() 触发，只跑一次。
-     自动播放被拦截（无用户交互、音频上下文建不起来）时记待补播，
-     首次交互补播整串并跳一下；静音时不咩、也不记待补播，中途静音停后续声。 */
+     自动播放被拦截（无用户交互）时整串（抖+咩）一起记待补播，首次交互同步补跑，
+     保证抖动永远和咩声对齐；静音时只抖不咩，中途静音停后续声、抖动照常。 */
   var midnightNameDone = false, midnightBaaPending = false;
-  function startMidnightBaaSequence(){
-    /* 每秒10声×5秒=50声，间隔100ms，末声约4900ms起声 */
-    for (var i = 0; i < 50; i++) {
-      setTimeout(function(){
-        if (!soundMuted) playSfx("sheep", { vol: 0.7 });
-      }, i * 100);
-    }
+  var midnightShakeAnims = [];
+  /* 单次姓名小抖：100ms 内完成，方向逐次交替；不带金星，避免 50 次刷屏 */
+  function nameShakeTick(tick){
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    midnightShakeAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
+    midnightShakeAnims = [];
+    var dir = (tick % 2 === 0) ? 1 : -1;
+    midnightShakeAnims.push(nameEl.animate([
+      { transform:"translate(0,0) rotate(0deg) scale(1,1)", opacity:1 },
+      { transform:"translate(" + (dir * 3) + "px,-4px) rotate(" + (dir * 1.6) + "deg) scale(1.05,.95)", opacity:1, offset:.45 },
+      { transform:"translate(0,0) rotate(0deg) scale(1,1)", opacity:1 }
+    ], { duration:100, easing:"ease-out" }));
+    nameEl.querySelectorAll(".name-char").forEach(function(sp, i){
+      var lift = +sp.dataset.lift || 0, tilt = +sp.dataset.tilt || 0, sc = +sp.dataset.scale || 1;
+      function tf(y, r, sx, sy){
+        return "translateY(" + (lift + y) + "px) rotate(" + (tilt + r) + "deg) scale(" + (sc*sx) + "," + (sc*sy) + ")";
+      }
+      midnightShakeAnims.push(sp.animate([
+        { transform:tf(0,0,1,1) },
+        { transform:tf(-6, dir * 3, 1.06, .94), offset:.45 },
+        { transform:tf(0,0,1,1) }
+      ], { duration:100, delay:i * 8, easing:"ease-out" }));
+    });
   }
-  function tryMidnightBaa(){
-    if (soundMuted) { midnightBaaPending = false; return; }
-    ensureAudio(); /* 建上下文并预解码羊叫 buffer（模拟零点点击本身就是手势） */
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
-      /* 真零点且从未交互：自动播放必被拦，记待补播，首次交互补整串 */
+  function startMidnightSequence(){
+    /* 每秒10次×5秒=50次，间隔100ms，末次约4900ms触发；抖与咩同一回调同一时刻 */
+    for (var i = 0; i < 50; i++) {
+      setTimeout((function(tick){
+        return function(){
+          nameShakeTick(tick);
+          if (!soundMuted) playSfx("sheep", { vol: 0.7 });
+        };
+      })(i), i * 100);
+    }
+    setTimeout(function(){
+      midnightShakeAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
+      midnightShakeAnims = [];
+    }, 5100);
+  }
+  function tryMidnightSequence(){
+    if (!soundMuted) ensureAudio(); /* 建上下文并预解码羊叫 buffer（模拟零点点击本身就是手势） */
+    if (!soundMuted && navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      /* 真零点且从未交互：自动播放必被拦，抖+咩整串待补播，首次交互同步补跑 */
       midnightBaaPending = true;
       return;
     }
     midnightBaaPending = false;
-    startMidnightBaaSequence();
+    startMidnightSequence();
   }
   ["pointerdown", "keydown", "touchstart"].forEach(function(ev){
     document.addEventListener(ev, function(e){
-      if (!midnightBaaPending || soundMuted) return;
-      /* 点的正是姓名：nameTap 本身会咩，仍补整串连咩 */
-
+      if (!midnightBaaPending) return;
       setTimeout(function(){
-        if (!midnightBaaPending || soundMuted) return;
+        if (!midnightBaaPending) return;
         midnightBaaPending = false;
-        ensureAudio();
-        startMidnightBaaSequence();
-        nameBounce();
+        if (!soundMuted) ensureAudio();
+        startMidnightSequence();
       }, 60);
     }, { passive:true });
   });
@@ -1504,24 +1532,14 @@ html.view-mode #soundBtn{ display:inline-flex !important; }
       if (midnightNameDone) return;
       midnightNameDone = true;
     }
-    /* 零点后才打开页面时姓名还没掉落完：等它落地再跳，最多等约 5 秒 */
+    /* 零点后才打开页面时姓名还没掉落完：等它落地再开始，最多等约 5 秒 */
     if (!nameEl.classList.contains("drop") && (attempt || 0) < 20) {
       setTimeout(function(){ startMidnightNameCelebration((attempt || 0) + 1); }, 250);
       return;
     }
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
-    nameBounce();
-    tryMidnightBaa(); /* 启动连咩序列：每秒10声×5秒共50声 */
-    var bounceStart = Date.now();
-    var bounceTimer = setInterval(function(){
-      if (Date.now() - bounceStart >= 4400) { clearInterval(bounceTimer); return; }
-      nameBounce();
-    }, 620);
-    setTimeout(function(){
-      clearInterval(bounceTimer);
-      nameTapAnims.forEach(function(a){ try { a.cancel(); } catch(e){} });
-      nameTapAnims = [];
-    }, 5000);
+    nameStarBurst(); /* 开场金星只放一次，之后 50 次小抖与咩声同步 */
+    tryMidnightSequence();
   }
 
   /* 编辑态输入：实时同步贺卡、海报与分享链接；观赏态节点已从 DOM 移除，此处全部空守卫 */
